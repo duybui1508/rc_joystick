@@ -6,28 +6,24 @@ Firmware for the car: [stm32-projects](https://github.com/duybui1508/stm32-proje
 
 ## Features
 
-- **Touch joystick** mixed into two wheel speeds (`left = y + x`, `right = y − x`), sent 20 times per second.
-- **Fail-safe:** releasing the joystick sends Stop; the car also stops by itself if no command arrives for 0.5 s.
-- **Tuning sliders**, saved in the browser:
-  - Max speed (30–100 %)
-  - Start-up speed (0–70 %), so the TT motors on the L298N get enough torque to start
-  - Trim (±15 %) to correct a car that drifts to one side
-- **Horn** (hold to sound, refreshed every second) and **headlight mode** button (auto / on / off).
-- Shows messages sent back by the car (e.g. headlight mode) in a small log.
+- Five buttons: forward, back, left, right, stop.
+- **Hold to drive:** while a button is held the page resends its letter every 200 ms; releasing it sends Stop.
+- **Fail-safe:** the car stops by itself if no command arrives for 0.5 s.
 
 ## Protocol
 
-Connects to a BT05 / HM-10 style BLE UART module: service `FFE0`, characteristic `FFE1`. Each command is a text line ending in `\n`:
+Connects to a BT05 / HM-10 style BLE UART module: service `FFE0`, characteristic `FFE1`. Each command is one letter:
 
 | Command | Meaning |
 | --- | --- |
-| `J<left>,<right>` | Wheel speeds in %, −100 to 100 (e.g. `J80,40`) |
+| `F` | Forward |
+| `B` | Back |
+| `L` | Turn left (spin in place) |
+| `R` | Turn right (spin in place) |
 | `S` | Stop |
-| `C` / `X` | Horn on / off |
-| `D` | Next headlight mode |
 
 ## Use
 
 1. Power the car and open `index.html` (locally or from any HTTPS host such as GitHub Pages).
-2. Tap **Kết nối** (Connect) and pick the BT05 module.
-3. Drag the joystick to drive; tap **DỪNG** to stop.
+2. Tap **Kết nối Bluetooth** (Connect) and pick the BT05 module.
+3. Hold a direction button to drive; release to stop.
