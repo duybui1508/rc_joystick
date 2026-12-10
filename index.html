@@ -2,174 +2,100 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Điều khiển xe 2WD</title>
+<meta name="viewport" content="width=device-width, user-scalable=no">
+<title>Xe 2WD</title>
 <style>
-  body {
-    margin: 0; padding: 16px; background: #eef1f4; color: #17202a;
-    font: 16px system-ui, -apple-system, "Segoe UI", sans-serif;
-    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
-  }
-  .wrap { max-width: 420px; margin: 0 auto; text-align: center; }
-  h1 { font-size: 22px; }
-  #connectBtn {
-    width: 100%; padding: 14px; border: 0; border-radius: 12px;
-    background: #e0a300; font: 700 18px system-ui, sans-serif;
-  }
-  #status { color: #5b6673; margin: 8px 0 16px; }
-
-  /* Cần lái: vòng tròn lớn, núm tròn nhỏ ở giữa */
-  #pad {
-    position: relative; width: min(80vw, 300px); aspect-ratio: 1; margin: 0 auto;
-    border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.15); touch-action: none;
-  }
-  #knob {
-    position: absolute; left: 50%; top: 50%; width: 36%; aspect-ratio: 1; border-radius: 50%;
-    background: #e0a300; transform: translate(-50%, -50%); pointer-events: none;
-  }
-  #speed { font: 15px ui-monospace, Menlo, monospace; margin: 12px 0 20px; }
-
-  .trim { background: #fff; border-radius: 12px; padding: 14px; text-align: left; }
-  .trim label { display: flex; justify-content: space-between; font-weight: 600; }
-  .trim small { color: #5b6673; }
-  input[type=range] { width: 100%; accent-color: #e0a300; }
+  body   { font-family: sans-serif; text-align: center; user-select: none; -webkit-user-select: none; }
+  button { width: 90%; padding: 14px; font-size: 18px; }
+  #pad   { position: relative; width: 280px; height: 280px; margin: 20px auto;
+           border-radius: 50%; background: #ddd; touch-action: none; }
+  #knob  { position: absolute; left: 100px; top: 100px; width: 80px; height: 80px;
+           border-radius: 50%; background: orange; pointer-events: none; }
+  input  { width: 90%; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>Điều khiển xe 2WD</h1>
   <button id="connectBtn">Kết nối Bluetooth</button>
-  <div id="status">Chưa kết nối</div>
-
+  <p id="info">Chưa kết nối</p>
   <div id="pad"><div id="knob"></div></div>
-  <div id="speed">Trái 0% · Phải 0%</div>
-
-  <div class="trim">
-    <label>Chỉnh bánh <span id="trimText">0%</span></label>
-    <input id="trim" type="range" min="-20" max="20" value="0">
-    <small>Xe đi lệch sang trái: kéo sang phải (giảm bánh phải). Xe lệch sang phải: kéo sang trái (giảm bánh trái).</small>
-  </div>
-</div>
+  <p id="speed">Trái 0 · Phải 0</p>
+  <p>Chỉnh bánh: <span id="trimText">0</span>%</p>
+  <input id="trim" type="range" min="-20" max="20" value="0">
 
 <script>
-/* ===== CẤU HÌNH ===== */
-const SERVICE_UUID = '0000ffe0-0000-1000-8000-00805f9b34fb';   // dịch vụ của BT05 (FFE0)
-const CHAR_UUID    = '0000ffe1-0000-1000-8000-00805f9b34fb';   // kênh gửi dữ liệu (FFE1)
-const MIN_SPEED = 45;   // dưới mức này motor qua L298N không đủ lực để quay
-
-/* ===== BIẾN ===== */
-let channel = null;     // kênh Bluetooth
-let busy = false;       // đang gửi dở một lệnh
+const $ = id => document.getElementById(id);
+let ch = null;          // kênh gửi dữ liệu của BT05
+let busy = false;       // đang gửi dở 1 lệnh
 let holding = false;    // ngón tay đang giữ cần lái
 let left = 0, right = 0;
 
-const $ = id => document.getElementById(id);
-
-/* ===== KẾT NỐI BT05 ===== */
+// 1. Kết nối BT05: dịch vụ FFE0, kênh FFE1
 async function connect() {
-  if (!navigator.bluetooth) {
-    alert('Trình duyệt không hỗ trợ Bluetooth. Trên iPhone hãy dùng app Bluefy.');
-    return;
-  }
   try {
-    const device  = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE_UUID] });
-    const server  = await device.gatt.connect();
-    const service = await server.getPrimaryService(SERVICE_UUID);
-    channel = await service.getCharacteristic(CHAR_UUID);
-    $('status').textContent = 'Đã kết nối: ' + device.name;
-    device.addEventListener('gattserverdisconnected', () => {
-      channel = null;
-      $('status').textContent = 'Mất kết nối';
-    });
-  } catch (err) {
-    $('status').textContent = 'Lỗi: ' + (err.message || err);
-  }
+    const dev = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true, optionalServices: ['0000ffe0-0000-1000-8000-00805f9b34fb'] });
+    const server  = await dev.gatt.connect();
+    const service = await server.getPrimaryService('0000ffe0-0000-1000-8000-00805f9b34fb');
+    ch = await service.getCharacteristic('0000ffe1-0000-1000-8000-00805f9b34fb');
+    $('info').textContent = 'Đã kết nối ' + dev.name;
+  } catch (e) { $('info').textContent = 'Lỗi: ' + e.message; }
 }
 
-/* ===== GỬI LỆNH ===== */
+// 2. Gửi 1 lệnh chữ, kết thúc bằng '\n'
 async function send(text) {
-  if (!channel) return;
+  if (!ch) return;
   busy = true;
+  const data = new TextEncoder().encode(text + '\n');
   try {
-    const data = new TextEncoder().encode(text + '\n');
-    // Ghi không chờ xác nhận thì nhanh hơn; trình duyệt nào không có thì dùng cách thường
-    if (channel.properties.writeWithoutResponse && channel.writeValueWithoutResponse) {
-      await channel.writeValueWithoutResponse(data);
-    } else {
-      await channel.writeValue(data);
-    }
-  } catch (err) { /* lỗi gửi 1 lệnh thì bỏ qua, lệnh sau sẽ gửi tiếp */ }
+    if (ch.properties.writeWithoutResponse) await ch.writeValueWithoutResponse(data);
+    else await ch.writeValue(data);
+  } catch (e) {}
   busy = false;
 }
 
-/* ===== TÍNH TỐC ĐỘ 2 BÁNH TỪ VỊ TRÍ CẦN LÁI =====
-   x: trái (-1) .. phải (+1),   y: lùi (-1) .. tiến (+1)
-   Bánh trái = y + x,  bánh phải = y - x
-   Ví dụ đẩy thẳng lên: trái = phải  -> đi thẳng
-         đẩy chéo phải: trái > phải  -> rẽ phải                 */
-function toPercent(v) {
-  if (Math.abs(v) < 0.05) return 0;                          // gần giữa: đứng yên
-  v = Math.max(-1, Math.min(1, v));                          // giới hạn -1..1
-  const speed = MIN_SPEED + (100 - MIN_SPEED) * Math.abs(v); // từ MIN_SPEED đến 100%
-  return Math.round(Math.sign(v) * speed);
+// 3. Đổi -1..1 thành tốc độ %; tối thiểu 45% thì motor mới đủ lực quay
+function toSpeed(v) {
+  v = Math.max(-1, Math.min(1, v));
+  if (Math.abs(v) < 0.05) return 0;
+  return Math.sign(v) * (45 + 55 * Math.abs(v));
 }
 
-function updateWheels(x, y) {
-  left  = toPercent(y + x);
-  right = toPercent(y - x);
-
-  // Chỉnh bánh: giảm bớt bánh chạy nhanh hơn để xe đi thẳng
-  const trim = +$('trim').value;
-  if (trim < 0) left  = Math.round(left  * (1 + trim / 100));
-  if (trim > 0) right = Math.round(right * (1 - trim / 100));
-
-  $('speed').textContent = `Trái ${left}% · Phải ${right}%`;
-}
-
-/* ===== CẦN LÁI ===== */
+// 4. Kéo cần lái -> tính tốc độ 2 bánh
 const pad = $('pad'), knob = $('knob');
+function move(e) {
+  const b = pad.getBoundingClientRect();
+  let x = e.clientX - b.left - 140;              // so với tâm vòng tròn
+  let y = e.clientY - b.top - 140;
+  const d = Math.hypot(x, y);
+  if (d > 100) { x = x * 100 / d; y = y * 100 / d; }   // giữ núm trong vòng
+  knob.style.transform = `translate(${x}px, ${y}px)`;
 
-function moveKnob(e) {
-  const box = pad.getBoundingClientRect();
-  const r = (box.width - knob.offsetWidth) / 2;               // bán kính núm được đi
-  let dx = e.clientX - (box.left + box.width / 2);
-  let dy = e.clientY - (box.top + box.height / 2);
-  const d = Math.hypot(dx, dy);
-  if (d > r) { dx = dx * r / d; dy = dy * r / d; }            // giữ núm trong vòng tròn
-  knob.style.transform = `translate(-50%, -50%) translate(${dx}px, ${dy}px)`;
-  updateWheels(dx / r, -dy / r);                              // y màn hình hướng xuống nên đổi dấu
+  x = x / 100;  y = -y / 100;                    // về -1..1, lên trên là tiến
+  const t = +$('trim').value;                    // chỉnh bánh: giảm bánh chạy nhanh hơn
+  left  = Math.round(toSpeed(y + x) * (1 + Math.min(t, 0) / 100));
+  right = Math.round(toSpeed(y - x) * (1 - Math.max(t, 0) / 100));
+  $('speed').textContent = `Trái ${left} · Phải ${right}`;
 }
 
+// 5. Buông tay -> núm về giữa, gửi S để dừng
 function release() {
   holding = false;
-  knob.style.transform = 'translate(-50%, -50%)';
-  updateWheels(0, 0);
-  send('S');                                                  // buông tay: dừng xe
-  setTimeout(() => send('S'), 100);                           // gửi thêm lần nữa cho chắc
+  knob.style.transform = '';
+  left = right = 0;
+  $('speed').textContent = 'Trái 0 · Phải 0';
+  send('S');
+  setTimeout(() => send('S'), 100);              // gửi lại cho chắc
 }
 
-pad.addEventListener('pointerdown', e => { holding = true; pad.setPointerCapture(e.pointerId); moveKnob(e); });
-pad.addEventListener('pointermove', e => { if (holding) moveKnob(e); });
-pad.addEventListener('pointerup', release);
-pad.addEventListener('pointercancel', release);
+pad.onpointerdown   = e => { holding = true; pad.setPointerCapture(e.pointerId); move(e); };
+pad.onpointermove   = e => { if (holding) move(e); };
+pad.onpointerup     = release;
+pad.onpointercancel = release;
+$('trim').oninput   = () => $('trimText').textContent = $('trim').value;
+$('connectBtn').onclick = connect;
 
-/* Đang giữ cần thì cứ 50 ms gửi vị trí mới nhất (20 lần/giây).
-   Lệnh trước chưa gửi xong thì bỏ lượt này, để lệnh không bị dồn hàng gây trễ. */
-setInterval(() => {
-  if (holding && !busy) send(`J${left},${right}`);
-}, 50);
-
-/* ===== THANH CHỈNH BÁNH (lưu lại cho lần sau) ===== */
-const trim = $('trim');
-trim.value = localStorage.getItem('trim') || 0;
-function showTrim() {
-  $('trimText').textContent = trim.value + '%';
-  localStorage.setItem('trim', trim.value);
-}
-trim.addEventListener('input', showTrim);
-showTrim();
-
-$('connectBtn').addEventListener('click', connect);
+// 6. Đang giữ cần thì 50 ms gửi 1 lần; lệnh trước chưa xong thì bỏ lượt -> không trễ
+setInterval(() => { if (holding && !busy) send(`J${left},${right}`); }, 50);
 </script>
 </body>
 </html>
