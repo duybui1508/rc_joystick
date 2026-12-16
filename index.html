@@ -24,12 +24,11 @@
 
 <script>
 const $ = id => document.getElementById(id);
-let ch = null;          // kênh gửi dữ liệu của BT05
-let busy = false;       // đang gửi dở 1 lệnh
-let holding = false;    // ngón tay đang giữ cần lái
+let ch = null;
+let busy = false;
+let holding = false;
 let left = 0, right = 0;
 
-// 1. Kết nối BT05: dịch vụ FFE0, kênh FFE1
 async function connect() {
   try {
     const dev = await navigator.bluetooth.requestDevice({
@@ -41,7 +40,6 @@ async function connect() {
   } catch (e) { $('info').textContent = 'Lỗi: ' + e.message; }
 }
 
-// 2. Gửi 1 lệnh chữ, kết thúc bằng '\n'
 async function send(text) {
   if (!ch) return;
   busy = true;
@@ -53,38 +51,35 @@ async function send(text) {
   busy = false;
 }
 
-// 3. Đổi -1..1 thành tốc độ %; tối thiểu 45% thì motor mới đủ lực quay
 function toSpeed(v) {
   v = Math.max(-1, Math.min(1, v));
   if (Math.abs(v) < 0.05) return 0;
   return Math.sign(v) * (45 + 55 * Math.abs(v));
 }
 
-// 4. Kéo cần lái -> tính tốc độ 2 bánh
 const pad = $('pad'), knob = $('knob');
 function move(e) {
   const b = pad.getBoundingClientRect();
-  let x = e.clientX - b.left - 140;              // so với tâm vòng tròn
+  let x = e.clientX - b.left - 140;
   let y = e.clientY - b.top - 140;
   const d = Math.hypot(x, y);
-  if (d > 100) { x = x * 100 / d; y = y * 100 / d; }   // giữ núm trong vòng
+  if (d > 100) { x = x * 100 / d; y = y * 100 / d; }
   knob.style.transform = `translate(${x}px, ${y}px)`;
 
-  x = x / 100;  y = -y / 100;                    // về -1..1, lên trên là tiến
-  const t = +$('trim').value;                    // chỉnh bánh: giảm bánh chạy nhanh hơn
+  x = x / 100;  y = -y / 100;
+  const t = +$('trim').value;
   left  = Math.round(toSpeed(y + x) * (1 + Math.min(t, 0) / 100));
   right = Math.round(toSpeed(y - x) * (1 - Math.max(t, 0) / 100));
   $('speed').textContent = `Trái ${left} · Phải ${right}`;
 }
 
-// 5. Buông tay -> núm về giữa, gửi S để dừng
 function release() {
   holding = false;
   knob.style.transform = '';
   left = right = 0;
   $('speed').textContent = 'Trái 0 · Phải 0';
   send('S');
-  setTimeout(() => send('S'), 100);              // gửi lại cho chắc
+  setTimeout(() => send('S'), 100);
 }
 
 pad.onpointerdown   = e => { holding = true; pad.setPointerCapture(e.pointerId); move(e); };
@@ -94,7 +89,6 @@ pad.onpointercancel = release;
 $('trim').oninput   = () => $('trimText').textContent = $('trim').value;
 $('connectBtn').onclick = connect;
 
-// 6. Đang giữ cần thì 50 ms gửi 1 lần; lệnh trước chưa xong thì bỏ lượt -> không trễ
 setInterval(() => { if (holding && !busy) send(`J${left},${right}`); }, 50);
 </script>
 </body>
