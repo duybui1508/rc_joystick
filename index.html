@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="vi">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, user-scalable=no">
 <title>Xe 2WD</title>
 <style>
@@ -15,131 +15,120 @@
 </style>
 </head>
 <body>
-  <button id="connectBtn">Kết nối Bluetooth</button>
+  <button id="connectBtn">Kết nối bluetooth</button>
   <p id="info">Chưa kết nối</p>
   <div id="pad"><div id="knob"></div></div>
-  <p id="speed">Trai 0 - Phai 0</p>
+  <p id="speed">Trái 0 - Phải 0</p>
   <p>Chỉnh bánh: <span id="trimText">0</span>%</p>
   <input id="trim" type="range" min="-20" max="20" value="0">
-
-<script>
-function $(id) {
-  return document.getElementById(id);
-}
-let ch = null;
-let busy = false;
-let holding = false;
-let left = 0;
-let right = 0;
-
-async function connect() {
-  try {
-    let dev = await navigator.bluetooth.requestDevice({
-      acceptAllDevices: true,
-      optionalServices: ['0000ffe0-0000-1000-8000-00805f9b34fb']
-    });
-    let server = await dev.gatt.connect();
-    let service = await server.getPrimaryService('0000ffe0-0000-1000-8000-00805f9b34fb');
-    ch = await service.getCharacteristic('0000ffe1-0000-1000-8000-00805f9b34fb');
-    $('info').textContent = 'Da ket noi ' + dev.name;
-  } catch (e) {
-    $('info').textContent = 'Loi: ' + e.message;
-  }
-}
-
-async function send(text) {
-  if (ch == null) {
-    return;
-  }
-  busy = true;
-  let data = new TextEncoder().encode(text + '\n');
-  try {
-    if (ch.properties.writeWithoutResponse) {
-      await ch.writeValueWithoutResponse(data);
-    } else {
-      await ch.writeValue(data);
+  <script>
+    function $(id) {
+      return document.getElementById(id);
     }
-  } catch (e) {
-  }
-  busy = false;
-}
 
-function toSpeed(v) {
-  if (v > 1) v = 1;
-  if (v < -1) v = -1;
-  if (v < 0.05 && v > -0.05) {
-    return 0;
-  }
-  let dau = 1;
-  if (v < 0) dau = -1;
-  let lon = v;
-  if (lon < 0) lon = -lon;
-  return dau * (45 + 55 * lon);
-}
+    let ch = null;
+    let busy = false;
+    let holding = false;
+    let stopPending = false;
+    let left = 0;
+    let right = 0;
+    let pad = $('pad');
 
-function move(e) {
-  let knob = $('knob');
-  let b = pad.getBoundingClientRect();
-  let x = e.clientX - b.left - 140;
-  let y = e.clientY - b.top - 140;
-  let d = Math.sqrt(x * x + y * y);
-  if (d > 100) {
-    x = x * 100 / d;
-    y = y * 100 / d;
-  }
-  knob.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    async function connect() {
+      try {
+        let dev = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: ['0000ffe0-0000-1000-8000-00805f9b34fb']
+        });
+        let server = await dev.gatt.connect();
+        let service = await server.getPrimaryService('0000ffe0-0000-1000-8000-00805f9b34fb');
+        ch = await service.getCharacteristic('0000ffe1-0000-1000-8000-00805f9b34fb');
+        $('info').textContent = 'Đã kết nối ' + dev.name;
+      } catch (e) {
+        $('info').textContent = 'Lỗi kết nối: ' + e.message;
+      }
+    }
 
-  x = x / 100;
-  y = -y / 100;
-  let t = Number($('trim').value);
-  let leftGiam = 1;
-  let rightGiam = 1;
-  if (t < 0) {
-    leftGiam = 1 + t / 100;
-  }
-  if (t > 0) {
-    rightGiam = 1 - t / 100;
-  }
-  left = Math.round(toSpeed(y + x) * leftGiam);
-  right = Math.round(toSpeed(y - x) * rightGiam);
-  $('speed').textContent = 'Trai ' + left + ' - Phai ' + right;
-}
+    async function send(text) {
+      busy = true;
+      let data = new TextEncoder().encode(text + '\n');
+      try {
+        if (ch.properties.writeWithoutResponse) {
+          await ch.writeValueWithoutResponse(data);
+        } else {
+          await ch.writeValue(data);
+        }
+      } catch (e) {
+        if (text === 'S' && !holding) stopPending = true;
+      } finally {
+        busy = false;
+      }
+    }
 
-function release() {
-  holding = false;
-  let knob = $('knob');
-  knob.style.transform = '';
-  left = 0;
-  right = 0;
-  $('speed').textContent = 'Trai 0 - Phai 0';
-  send('S');
-  setTimeout(function() { send('S'); }, 100);
-}
+    function tospeed(v) {
+      if (v > 1) v = 1;
+      if (v < -1) v = -1;
+      if (v < 0.05 && v > -0.05) {
+        return 0;
+      }
+      let dau = 1;
+      if (v < 0) dau = -1;
+      let lon = v;
+      if (lon < 0) lon = -lon;
+      return dau * (45 + 55 * lon);
+    }
 
-let pad = $('pad');
-pad.onpointerdown = function(e) {
-  holding = true;
-  pad.setPointerCapture(e.pointerId);
-  move(e);
-};
-pad.onpointermove = function(e) {
-  if (holding) {
-    move(e);
-  }
-};
-pad.onpointerup = release;
-pad.onpointercancel = release;
+    function move(e) {
+      let b = pad.getBoundingClientRect();
+      let x = e.clientX - b.left - 140;
+      let y = e.clientY - b.top - 140;
+      let d = Math.sqrt(x * x + y * y);
+      if (d > 100) {
+        x = x * 100 / d;
+        y = y * 100 / d;
+      }
+      $('knob').style.transform = 'translate(' + x + 'px,' + y + 'px)';
+      x = x / 100;
+      y = -y / 100;
 
-$('trim').oninput = function() {
-  $('trimText').textContent = $('trim').value;
-};
-$('connectBtn').onclick = connect;
+      left = Math.round(tospeed(y + x));
+      right = Math.round(tospeed(y - x));
+      $('speed').textContent = 'Trái ' + left + ' - Phải ' + right;
+    }
 
-setInterval(function() {
-  if (holding && !busy) {
-    send('J' + left + ',' + right);
-  }
-}, 50);
-</script>
+    function release() {
+      holding = false;
+      stopPending = true;
+      $('knob').style.transform = '';
+      left = right = 0;
+      $('speed').textContent = 'Trái 0 - Phải 0';
+    }
+
+    pad.onpointerdown = function(e) {
+      holding = true;
+      stopPending = false;
+      pad.setPointerCapture(e.pointerId);
+      move(e);
+    };
+
+    pad.onpointermove = function(e) {
+      if (holding) move(e);
+    };
+
+    pad.onpointerup = release;
+    pad.onpointercancel = release;
+    $('connectBtn').onclick = connect;
+
+    setInterval(function() {
+      if (!ch || busy) return;
+
+      if (holding) {
+        send('J' + left + ',' + right);
+      } else if (stopPending) {
+        stopPending = false;
+        send('S');
+      }
+    }, 50);
+  </script>
 </body>
 </html>
